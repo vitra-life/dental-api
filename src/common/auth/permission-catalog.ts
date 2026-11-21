@@ -256,6 +256,7 @@ export const LEGACY_CODES: Record<string, string[]> = {
 
 /** The codes the backend checks, so a typo is a type error. */
 export const P = {
+  treatmentPlanUpdate: 'treatment_plan.update',
   clientView: 'client.view',
   clientCreate: 'client.create',
   clientUpdate: 'client.update',
@@ -287,4 +288,18 @@ export const P = {
   auditView: 'audit_log.view',
 } as const;
 
-export type PermissionCode = (typeof P)[keyof typeof P];
+export const DOCTOR_PICKER_ACTIONS = [
+  P.appointmentView,
+  P.appointmentCreate,
+  P.clientCreate,
+  P.treatmentPlanUpdate,
+  'invoice.create',
+  'lab_order.create',
+  'treatment.create',
+  'dental_chart.update',
+  'xray.upload',
+  'lab_payment.create',
+  'sms_campaign.create',
+] as const;
+export type PermissionCode =
+  (typeof P)[keyof typeof P] | (typeof DOCTOR_PICKER_ACTIONS)[number];

@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { AuthContext } from '../../../common/auth/auth-request.js';
-import { workspacePermissions } from '../../../common/auth/workspace-permissions.js';
+import { resolveScopes } from '../../../common/auth/workspace-permissions.js';
 import { hashPassword, verifyPassword } from '../../../common/auth/password.js';
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -83,15 +83,15 @@ export class AuthService {
       data: { failed_login_attempts: 0, locked_until: null },
     });
 
-    const workspaces = (await this.clinicsOf(user.id)).flatMap(
-      (c) => c.workspaces,
-    );
+    const clinics = await this.clinicsOf(user.id);
+    const only = clinics.length === 1 ? clinics[0] : undefined;
     const refreshToken = newRefreshToken();
     const session = await this.prisma.authSession.create({
       data: {
         user_id: user.id,
         // With a single workspace there is nothing to choose.
-        active_workspace_id: workspaces.length === 1 ? workspaces[0].id : null,
+        active_workspace_id: only?.workspaces[0].id ?? null,
+        active_membership_id: only?.membership_id ?? null,
         refresh_token_hash: sha256(refreshToken),
         expires_at: new Date(Date.now() + REFRESH_TOKEN_TTL_MS),
         user_agent: userAgent?.slice(0, 255) ?? null,
@@ -108,6 +108,7 @@ export class AuthService {
         user_id: user.id,
         session_id: session.id,
         workspace_id: session.active_workspace_id,
+        membership_id: session.active_membership_id,
       }),
     };
   }
@@ -156,6 +157,7 @@ export class AuthService {
       user_id: session.user_id,
       session_id: session.id,
       workspace_id: session.active_workspace_id,
+      membership_id: session.active_membership_id,
     };
     return {
       ...(await this.accessToken(
@@ -168,26 +170,29 @@ export class AuthService {
     };
   }
 
-  /** Makes `workspaceId` the session's active workspace (and so its clinic). */
-  async switchWorkspace(
+  async switchClinic(
     auth: AuthContext,
-    workspaceId: string,
+    clinicId: string,
   ): Promise<AccessToken & { me: MeDto }> {
-    const usable = (await this.clinicsOf(auth.user_id)).some((c) =>
-      c.workspaces.some((w) => w.id === workspaceId),
+    const clinic = (await this.clinicsOf(auth.user_id)).find(
+      (c) => c.clinic_id === clinicId,
     );
-    if (!usable) {
-      throw new ForbiddenException(
-        'This workspace is not yours, or it is not active',
-      );
-    }
+    if (!clinic) throw new ForbiddenException('Clinic unavailable');
+    const workspaceId = clinic.workspaces[0].id;
     await this.prisma.authSession.update({
       where: { id: auth.session_id },
-      data: { active_workspace_id: workspaceId },
+      data: {
+        active_membership_id: clinic.membership_id,
+        active_workspace_id: workspaceId,
+      },
     });
     return {
       ...(await this.accessToken(auth.user_id, auth.session_id, workspaceId)),
-      me: await this.me({ ...auth, workspace_id: workspaceId }),
+      me: await this.me({
+        ...auth,
+        membership_id: clinic.membership_id,
+        workspace_id: workspaceId,
+      }),
     };
   }
 
@@ -245,18 +250,21 @@ export class AuthService {
       },
     });
     const clinics = await this.clinicsOf(auth.user_id);
-    const clinic = clinics.find((c) =>
-      c.workspaces.some((w) => w.id === auth.workspace_id),
+    const clinic = clinics.find((c) => c.membership_id === auth.membership_id);
+    const active =
+      clinic?.workspaces.find((w) => w.id === auth.workspace_id) ??
+      clinic?.workspaces[0];
+    const permission_scopes = await resolveScopes(
+      this.prisma,
+      clinic?.workspaces ?? [],
     );
-    const active = clinic?.workspaces.find((w) => w.id === auth.workspace_id);
-    const permissions = active
-      ? [...(await workspacePermissions(this.prisma, active))]
-      : [];
+    const permissions = Object.keys(permission_scopes);
     return {
       user,
       clinics,
       active_workspace_id: active?.id ?? null,
       active_clinic_id: clinic?.clinic_id ?? null,
+      permission_scopes,
       permissions,
     };
   }

@@ -9,7 +9,14 @@ import type {
   MembershipContext,
   WorkspaceContext,
 } from '../../common/auth/auth-request.js';
-import { clientScopeWhere } from '../../common/auth/access-scope.js';
+import { fieldError } from '../staff/workspaces.service.js';
+import { isActiveDoctor } from '../../common/staff/doctors.js';
+import {
+  allowsDoctor,
+  doctorScope,
+  appointmentScopeWhere,
+  clientScopeWhere,
+} from '../../common/auth/access-scope.js';
 import { Page, pageArgs } from '../../common/dto/page-query.dto.js';
 import {
   formatDateOnly,
@@ -56,7 +63,7 @@ export class ClientsService {
       this.prisma.client.count({ where }),
     ]);
     return {
-      items: await this.withVisits(workspace.clinic_id, clients),
+      items: await this.withVisits(workspace, clients),
       total,
       page: query.page,
       page_size: query.page_size,
@@ -65,7 +72,7 @@ export class ClientsService {
 
   /** A client, if the workspace sees it; otherwise 404. */
   async get(workspace: WorkspaceContext, id: string): Promise<ClientDto> {
-    const [result] = await this.withVisits(workspace.clinic_id, [
+    const [result] = await this.withVisits(workspace, [
       await this.visible(workspace, id),
     ]);
     return result;
@@ -77,6 +84,16 @@ export class ClientsService {
     dto: CreateClientDto,
   ): Promise<ClientDto> {
     await this.assertPhoneFree(member.clinic_id, dto.phone);
+    const permitted = doctorScope(workspace);
+    const doctor =
+      dto.registration_doctor_id ??
+      (permitted?.length === 1 ? permitted[0] : null);
+    if (
+      (permitted && (!doctor || !permitted.includes(doctor))) ||
+      (doctor && !(await isActiveDoctor(this.prisma, member.clinic_id, doctor)))
+    ) {
+      throw fieldError('registration_doctor_id', 'Choose an eligible doctor');
+    }
     const client = await this.prisma.client.create({
       data: {
         // The DTO is plain data; losing its prototype is intended.
@@ -85,7 +102,10 @@ export class ClientsService {
         ...birthDate(dto),
         clinic_id: member.clinic_id,
         created_by_membership_id: member.id,
-        created_by_workspace_id: workspace.id,
+        created_by_workspace_id:
+          workspace.assignments?.find((a) => a.doctor_membership_id === doctor)
+            ?.id ?? workspace.id,
+        registration_doctor_id: doctor,
       },
     });
     return toClientDto(client, 0, null);
@@ -124,7 +144,25 @@ export class ClientsService {
     id: string,
   ): Promise<void> {
     await this.visible(workspace, id);
+    const owners = doctorScope(workspace);
     await this.prisma.$transaction(async (tx) => {
+      if (
+        owners !== null &&
+        (await tx.appointment.count({
+          where: {
+            clinic_id: member.clinic_id,
+            client_id: id,
+            deleted_at: null,
+            OR: [
+              { doctor_membership_id: null },
+              { doctor_membership_id: { notIn: owners } },
+            ],
+          },
+        }))
+      )
+        throw new ConflictException(
+          'Cannot delete a shared patient outside your scope',
+        );
       await tx.client.update({
         where: { id, clinic_id: member.clinic_id },
         data: { deleted_at: new Date() },
@@ -184,16 +222,16 @@ export class ClientsService {
 
   /** Adds each client's appointment count and last completed visit, with two queries for all of them. */
   private async withVisits(
-    clinicId: string,
+    workspace: WorkspaceContext,
     clients: Client[],
   ): Promise<ClientDto[]> {
     if (clients.length === 0) return [];
     const ids = clients.map((c) => c.id);
-    const [counts, visits] = await Promise.all([
+    const [counts, visits, links] = await Promise.all([
       this.prisma.appointment.groupBy({
         by: ['client_id'],
         where: {
-          clinic_id: clinicId,
+          ...appointmentScopeWhere(workspace, 'appointment.view'),
           client_id: { in: ids },
           deleted_at: null,
         },
@@ -202,12 +240,20 @@ export class ClientsService {
       this.prisma.appointment.groupBy({
         by: ['client_id'],
         where: {
-          clinic_id: clinicId,
+          ...appointmentScopeWhere(workspace, 'appointment.view'),
           client_id: { in: ids },
           deleted_at: null,
           status: 'completed',
         },
         _max: { start_time: true },
+      }),
+      this.prisma.appointment.findMany({
+        where: {
+          ...appointmentScopeWhere(workspace, 'client.view'),
+          client_id: { in: ids },
+        },
+        select: { client_id: true, doctor_membership_id: true },
+        distinct: ['client_id', 'doctor_membership_id'],
       }),
     ]);
     const count = new Map(counts.map((c) => [c.client_id, c._count._all]));
@@ -219,6 +265,18 @@ export class ClientsService {
         client,
         count.get(client.id) ?? 0,
         lastVisit.get(client.id) ?? null,
+        [
+          ...links
+            .filter((l) => l.client_id === client.id)
+            .flatMap((l) => l.doctor_membership_id ?? []),
+          ...(client.registration_doctor_id &&
+          allowsDoctor(
+            { ...workspace, action: 'client.view' },
+            client.registration_doctor_id,
+          )
+            ? [client.registration_doctor_id]
+            : []),
+        ],
       ),
     );
   }
@@ -236,9 +294,15 @@ function toClientDto(
   client: Client,
   appointmentCount: number,
   lastVisit: Date | null,
+  doctors: string[] = client.registration_doctor_id
+    ? [client.registration_doctor_id]
+    : [],
 ): ClientDto {
+  const { registration_doctor_id: _registrationDoctor, ...publicFields } =
+    client;
   return {
-    ...client,
+    ...publicFields,
+    doctor_membership_ids: [...new Set(doctors)],
     birth_date: client.birth_date ? formatDateOnly(client.birth_date) : null,
     appointment_count: appointmentCount,
     last_visit: lastVisit,

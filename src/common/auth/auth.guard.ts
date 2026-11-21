@@ -1,5 +1,6 @@
 import {
   CanActivate,
+  ConflictException,
   ExecutionContext,
   ForbiddenException,
   Injectable,
@@ -51,6 +52,7 @@ export class AuthGuard implements CanActivate {
       select: {
         user_id: true,
         active_workspace_id: true,
+        active_membership_id: true,
         revoked_at: true,
         expires_at: true,
       },
@@ -63,6 +65,11 @@ export class AuthGuard implements CanActivate {
     ) {
       throw new UnauthorizedException('The session has ended; sign in again');
     }
+    if (claims.wid !== session.active_workspace_id)
+      throw new ConflictException({
+        message: 'The active clinic changed',
+        details: { reason: 'clinic_changed' },
+      });
     const user = await this.prisma.user.findUnique({
       where: { id: claims.sub },
       select: { is_active: true, must_change_password: true },
@@ -89,6 +96,7 @@ export class AuthGuard implements CanActivate {
       user_id: claims.sub,
       session_id: claims.sid,
       workspace_id: session.active_workspace_id,
+      membership_id: session.active_membership_id,
     };
     return true;
   }

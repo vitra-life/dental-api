@@ -24,6 +24,7 @@ model User {
 model AuthSession {
   id                  String    @id @default(uuid(7)) @db.Char(36)
   user_id             String    @db.Char(36)
+  active_membership_id String? @db.Char(36)
   active_workspace_id String?   @db.Char(36)
   /// SHA-256 of the current refresh token.
   refresh_token_hash  String    @unique @db.Char(64)

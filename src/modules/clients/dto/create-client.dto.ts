@@ -14,7 +14,11 @@ import { IsIranianMobile } from '../../../common/validators/iranian-mobile.js';
 import { IsNationalId } from '../../../common/validators/national-id.js';
 import { Trim, TrimToNull } from '../../../common/validators/transforms.js';
 
+import { IsUuid } from '../../../common/validators/uuid.js';
 export class CreateClientDto {
+  @IsOptional()
+  @IsUuid()
+  registration_doctor_id?: string;
   @Trim()
   @IsString()
   @IsNotEmpty()

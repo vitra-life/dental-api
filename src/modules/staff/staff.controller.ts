@@ -27,7 +27,10 @@ import {
   CurrentWorkspace,
   RequirePermission,
 } from '../../common/auth/decorators.js';
-import { P } from '../../common/auth/permission-catalog.js';
+import {
+  DOCTOR_PICKER_ACTIONS,
+  P,
+} from '../../common/auth/permission-catalog.js';
 import { ClinicId } from '../../common/clinic/clinic-id.decorator.js';
 import { ClinicScoped } from '../../common/clinic/clinic-scoped.decorator.js';
 import { ErrorResponseDto } from '../../core/http/error-response.dto.js';
@@ -243,7 +246,7 @@ export class DoctorsController {
 
   /** The doctors the active workspace can book for: its own doctor, or all of the clinic's. */
   @Get()
-  @RequirePermission(P.appointmentView, P.appointmentCreate)
+  @RequirePermission(...DOCTOR_PICKER_ACTIONS)
   @ApiOkResponse({ type: [DoctorDto] })
   list(@CurrentWorkspace() workspace: WorkspaceContext) {
     return this.staff.doctors(workspace);

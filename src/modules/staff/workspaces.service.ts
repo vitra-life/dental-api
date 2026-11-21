@@ -1,3 +1,4 @@
+import { resolveScopes } from '../../common/auth/workspace-permissions.js';
 import {
   BadRequestException,
   ConflictException,
@@ -87,6 +88,32 @@ export class WorkspacesService {
     return byMember;
   }
 
+  private async assertAuthority(
+    actor: MembershipContext,
+    doctor: string | null,
+    codes: string[],
+  ) {
+    const assignments = await this.prisma.workspace.findMany({
+      where: {
+        clinic_id: actor.clinic_id,
+        membership_id: actor.id,
+        is_active: true,
+      },
+    });
+    const scopes = await resolveScopes(this.prisma, assignments);
+    for (const code of codes) {
+      if (
+        scopes[code] !== null &&
+        (!doctor || !scopes[code]?.includes(doctor))
+      ) {
+        throw new ForbiddenException({
+          message: 'Permission outside assigned doctors',
+          details: { permission: code },
+        });
+      }
+    }
+  }
+
   /** Adds a position for a member of the clinic. It starts with no permissions. */
   async create(
     actor: MembershipContext,
@@ -98,6 +125,11 @@ export class WorkspacesService {
     });
     if (!membership)
       throw fieldError('membership_id', 'Not a member of this clinic');
+    await this.assertAuthority(
+      actor,
+      dto.kind === 'clinic' ? null : (dto.doctor_membership_id ?? null),
+      ['workspace.create'],
+    );
     if (dto.is_admin) {
       if (dto.kind !== 'clinic')
         throw fieldError(
@@ -133,6 +165,19 @@ export class WorkspacesService {
     return this.get(actor.clinic_id, workspace.id);
   }
 
+  private async grantsForWorkspace(id: string) {
+    const grants = await this.prisma.workspacePermission.findMany({
+      where: { workspace_id: id },
+    });
+    const items = await this.prisma.permission.findMany({
+      where: {
+        id: { in: grants.map((g) => g.permission_id) },
+        is_assignable: true,
+      },
+    });
+    return items.map((p) => p.code);
+  }
+
   /** Activates, deactivates, or (for admins) makes a clinic-wide workspace admin. */
   async update(
     actor: MembershipContext,
@@ -141,6 +186,19 @@ export class WorkspacesService {
     dto: UpdateWorkspaceDto,
   ): Promise<WorkspaceDto> {
     const workspace = await this.find(actor.clinic_id, id);
+    await this.assertAuthority(actor, workspace.doctor_membership_id, [
+      'workspace.update',
+      ...(dto.is_active ? await this.grantsForWorkspace(id) : []),
+    ]);
+    if (
+      workspace.is_admin &&
+      !actorWorkspace.is_admin &&
+      dto.is_active === true
+    ) {
+      throw new ForbiddenException(
+        'Only an admin may reactivate an admin assignment',
+      );
+    }
     if (dto.is_admin !== undefined && dto.is_admin !== workspace.is_admin) {
       if (!actorWorkspace.is_admin)
         throw new ForbiddenException(
@@ -176,6 +234,9 @@ export class WorkspacesService {
   /** Removes a position and its grants. Sessions working in it stop at once. */
   async remove(actor: MembershipContext, id: string): Promise<void> {
     const workspace = await this.find(actor.clinic_id, id);
+    await this.assertAuthority(actor, workspace.doctor_membership_id, [
+      'workspace.delete',
+    ]);
     if (workspace.is_admin && workspace.is_active) {
       await this.assertAdminRemains(actor.clinic_id, { workspaceId: id });
     }
@@ -212,6 +273,10 @@ export class WorkspacesService {
         details: { reason: 'admin_workspace' },
       });
     const idOf = await grantablePermissionIds(this.prisma, caller, codes);
+    await this.assertAuthority(actor, workspace.doctor_membership_id, [
+      'workspace.update',
+      ...codes,
+    ]);
     await this.prisma.$transaction(async (tx) => {
       await tx.workspacePermission.deleteMany({ where: { workspace_id: id } });
       await tx.workspacePermission.createMany({

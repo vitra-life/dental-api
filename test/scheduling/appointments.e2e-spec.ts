@@ -3,6 +3,8 @@ import { App } from 'supertest/types.js';
 import { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import {
   addMember,
+  addWorkspace,
+  signIn,
   asUser,
   createClinic,
   createTestApp,
@@ -97,6 +99,99 @@ describe('Appointments (e2e)', () => {
     await deleteClinic(app, clinicId);
     await deleteClinic(app, otherClinicId);
     await app.close();
+  });
+
+  it('unions assignments per action in one clinic and applies revocation on the next request', async () => {
+    const db = app.get(PrismaService);
+    const a = adminMembershipId;
+    const makePatient = async (phone: string, doctor: string) =>
+      (
+        await db.client.create({
+          data: {
+            clinic_id: clinicId,
+            registration_doctor_id: doctor,
+            phone,
+            first_name: 'Test',
+            last_name: 'Scoped',
+            gender: 'male',
+          },
+        })
+      ).id;
+    const b = (await addMember(app, clinicId, { staffTypes: ['doctor'] }))
+      .membershipId;
+    const c = (await addMember(app, clinicId, { staffTypes: ['doctor'] }))
+      .membershipId;
+    const sharedPatient = await makePatient('09121110871', a);
+    const onlyC = await makePatient('09121110872', c);
+    const member = await addMember(app, clinicId, {
+      workspace: {
+        kind: 'staff',
+        doctor: a,
+        permissions: [
+          'client.view',
+          'appointment.view',
+          'appointment.create',
+          'workspace.update',
+        ],
+      },
+    });
+    await addWorkspace(app, clinicId, member.membershipId, {
+      kind: 'staff',
+      doctor: b,
+      permissions: ['appointment.create'],
+    });
+    const cAssignment = await addWorkspace(app, clinicId, member.membershipId, {
+      kind: 'staff',
+      doctor: c,
+      permissions: ['client.view', 'workspace.update'],
+    });
+    const login = await signIn(app, member.mobile);
+    expect(login.body.me.active_clinic_id).toBe(clinicId);
+    expect(login.body.me.permission_scopes['client.view'].sort()).toEqual(
+      [a, c].sort(),
+    );
+    expect(
+      login.body.me.permission_scopes['appointment.create'].sort(),
+    ).toEqual([a, b].sort());
+    const create = (doctor: string) =>
+      member.api.post('/api/v1/appointments').send({
+        client_id: sharedPatient,
+        service_id: serviceId,
+        doctor_membership_id: doctor,
+        start_time: nextSlot(),
+      });
+    await create(a).expect(201);
+    await create(b).expect(201);
+    await create(c).expect(403);
+    await book({ doctor_membership_id: c, client_id: sharedPatient });
+    await book({ doctor_membership_id: c, client_id: onlyC });
+    const clients = await member.api
+      .get('/api/v1/clients?q=Scoped&page_size=1')
+      .expect(200);
+    expect(clients.body.total).toBe(2);
+    expect(clients.body.items).toHaveLength(1);
+    const history = await member.api
+      .get('/api/v1/appointments?client_id=' + sharedPatient)
+      .expect(200);
+    expect(
+      history.body.every(
+        (row: { doctor_membership_id: string }) =>
+          row.doctor_membership_id === a,
+      ),
+    ).toBe(true);
+    const patient = await member.api
+      .get('/api/v1/clients/' + sharedPatient)
+      .expect(200);
+    expect(patient.body.appointment_count).toBe(history.body.length);
+    await member.api
+      .put('/api/v1/workspaces/' + cAssignment + '/permissions')
+      .send({ permissions: ['appointment.create'] })
+      .expect(403);
+    await app.get(PrismaService).workspace.update({
+      where: { id: cAssignment },
+      data: { is_active: false },
+    });
+    await member.api.get('/api/v1/clients/' + onlyC).expect(404);
   });
 
   describe('booking', () => {

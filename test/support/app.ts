@@ -145,20 +145,6 @@ export async function grant(
   });
 }
 
-/** Signs `member` in to `workspaceId` and returns the member with the new token. */
-export async function switchTo(
-  app: INestApplication<App>,
-  member: TestMember,
-  workspaceId: string,
-): Promise<TestMember> {
-  const response = await member.api
-    .post('/api/v1/auth/switch-workspace')
-    .send({ workspace_id: workspaceId })
-    .expect(200);
-  const token = response.body.access_token as string;
-  return { ...member, workspaceId, token, api: asUser(app, token) };
-}
-
 /**
  * Adds a signed-in member to `clinicId` with staff types and one workspace
  * (clinic-wide with no permissions unless `workspace` says otherwise; `null`
@@ -201,7 +187,7 @@ export async function addMember(
     options.workspace === null
       ? null
       : await addWorkspace(app, clinicId, membership.id, options.workspace);
-  const { token, refreshToken, body } = await signIn(app, mobile);
+  const { token, refreshToken } = await signIn(app, mobile);
   const member: TestMember = {
     userId: user.id,
     clinicId,
@@ -212,9 +198,7 @@ export async function addMember(
     refreshToken,
     api: asUser(app, token),
   };
-  return workspaceId && body.me.active_workspace_id !== workspaceId
-    ? switchTo(app, member, workspaceId)
-    : member;
+  return member;
 }
 
 /**

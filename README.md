@@ -16,9 +16,7 @@ npm run db:up             # start MySQL and wait until it is healthy
 npm run db:deploy         # apply the migrations
 npm run db:generate       # generate the Prisma client into src/generated/prisma
 npm run db:seed           # reference data (permissions, staff types...) and the dev clinic; no sample data
-npm run clinic:create -- --clinic-id 00000000-0000-7000-8000-000000000001 \
-  --admin-mobile 09121234567 --admin-name "Your name" --staff-type doctor
-                          # your first login: prints a temporary password
+npm run clinic:create     # choose a new or existing clinic, then enter the admin details
 npm run start:dev
 ```
 
@@ -50,7 +48,7 @@ npm run db:migrate    # create and apply a migration after editing prisma/schema
 npm run db:deploy     # apply existing migrations (CI, production)
 npm run db:generate   # regenerate the Prisma client
 npm run db:seed       # sync reference data (safe in production); outside production also the dev clinic
-npm run clinic:create # a clinic (or an existing one with --clinic-id) and its first admin
+npm run clinic:create # a clinic (or select an existing one) and its first admin
 npm run db:studio     # browse the data
 ```
 
@@ -97,7 +95,7 @@ src/
     clients/             /api/v1/clients
     catalog/services/    /api/v1/services
     scheduling/appointments/  /api/v1/appointments (edit, status changes, cancel)
-    identity/auth/       /api/v1/auth (login, refresh, switch-workspace, me, change-password, logout)
+    identity/auth/       /api/v1/auth (login, refresh, switch-clinic, me, change-password, logout)
     access/              /api/v1/permission-templates, /permissions, /staff-types, /relationship-types,
                          /audit-logs; reference-data.ts (catalogue sync, old codes → new items)
     staff/               /api/v1/staff (incl. reset-password), /workspaces, /doctors
@@ -121,9 +119,9 @@ test/                    end-to-end tests, mirroring src/modules
 - **Errors** all have the shape of `ErrorResponseDto`: `status_code`, `error`, `message`, optional `details`, `path`, `request_id`, `timestamp`. Throw Nest's HTTP exceptions; do not build error bodies by hand.
 - **No foreign keys, triggers or views.** Every table stands alone, so it can be moved or exported by itself. Models have plain id columns and no `@relation`; services check that referenced rows exist in the same clinic, and join in code. Index every id column you look up by.
 - **Login:** `POST /api/v1/auth/login` with mobile and password returns a 15-minute access token (`Authorization: Bearer …`) and a refresh token that is replaced on every `POST /auth/refresh`. Five wrong passwords lock the account for 15 minutes. Every route needs a token unless marked `@Public()`.
-- **Workspaces:** a workspace is one position of a person in a clinic: a doctor's own practice, a secretary/assistant *of* a doctor, or clinic-wide (the admin, a front desk). The session holds the active workspace (picked at login when the user has exactly one, or with `POST /auth/switch-workspace`); there is no clinic header. `@ClinicScoped()` runs `WorkspaceGuard`, which checks on every request that the workspace, its membership and its clinic are active, and sets `@CurrentWorkspace()`, `@CurrentMembership()` and `@ClinicId()`.
+- **Clinic sessions:** A session selects a clinic membership. Login selects the only eligible clinic automatically. With multiple clinics, call `POST /api/v1/auth/switch-clinic` with `clinic_id`. The API checks membership, clinic and assignment activity on each protected request.
 - **Permissions:** `src/common/auth/permission-catalog.ts` lists every action as one `resource.action` item, in groups; `npm run db:seed` copies it into `permissions` (and moves grants on the old tree codes onto the new items). Grants belong to a workspace and start empty; an admin workspace holds every item. A route declares `@RequirePermission(P.someAction)` (several codes = any of them).
-- **Visibility:** a doctor-bound workspace sees that doctor's appointments, and the clients who have one with that doctor or were registered in the workspace; a clinic-wide workspace sees the whole clinic. Use `access-scope.ts` (`appointmentScopeWhere`, `clientScopeWhere`, `canBookFor`); don't re-implement them. Deleted clients and appointments (`deleted_at`) are invisible everywhere.
+- **Visibility:** For each action, combine the doctors covered by that member’s active assignments. A clinic-wide grant applies to that action across the clinic. Clients are associated through their registration doctor and non-deleted appointments. Use the shared helpers in `access-scope.ts` for lists, details and mutations.
 - **Granting:** nobody can grant a permission they don't hold (`grants.ts`). Templates are a clinic's reusable sets; applying one copies its items into a workspace. Only an admin can create or change admin workspaces, and the clinic always keeps one active admin workspace.
 - **Audit:** call `audit()` for sensitive changes (memberships, workspaces and their grants, templates, client updates and deletions, appointment cancellations and deletions).
 - **Dates:** date-times are ISO 8601 with a time zone and are returned in UTC. Date-only fields (`birth_date`) are `YYYY-MM-DD`.

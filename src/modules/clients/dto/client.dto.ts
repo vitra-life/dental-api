@@ -30,6 +30,7 @@ export class ClientDto {
 
   /** How many appointments the client has, in any status. */
   appointment_count: number;
+  doctor_membership_ids: string[];
 
   /** Start of the client's latest completed appointment. */
   last_visit: Date | null;

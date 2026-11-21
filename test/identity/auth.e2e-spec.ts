@@ -229,7 +229,7 @@ describe('Auth (e2e)', () => {
       const membership = await prisma.clinicMembership.create({
         data: { clinic_id: second.id, user_id: member.userId },
       });
-      const elsewhere = await addWorkspace(app, second.id, membership.id, {
+      await addWorkspace(app, second.id, membership.id, {
         permissions: ['service.view'],
       });
 
@@ -243,35 +243,38 @@ describe('Auth (e2e)', () => {
       expect(none.body.details).toEqual({ reason: 'workspace_required' });
 
       const switched = await api
-        .post('/api/v1/auth/switch-workspace')
-        .send({ workspace_id: elsewhere })
+        .post('/api/v1/auth/switch-clinic')
+        .send({ clinic_id: second.id })
         .expect(200);
       expect(switched.body.me.active_clinic_id).toBe(second.id);
       // Grants are per workspace.
       expect(switched.body.me.permissions).toEqual(['service.view']);
       const there = asUser(app, switched.body.access_token);
       await there.get('/api/v1/permission-templates').expect(403);
-      await there
-        .post('/api/v1/auth/switch-workspace')
-        .send({ workspace_id: member.workspaceId })
+      const back = await there
+        .post('/api/v1/auth/switch-clinic')
+        .send({ clinic_id: clinic.id })
         .expect(200);
-      await there.get('/api/v1/permission-templates').expect(200);
+      await there.get('/api/v1/permission-templates').expect(409);
+      await asUser(app, back.body.access_token)
+        .get('/api/v1/permission-templates')
+        .expect(200);
     });
 
     it("refuses someone else's workspace, or an inactive one", async () => {
       await clinic.admin.api
-        .post('/api/v1/auth/switch-workspace')
-        .send({ workspace_id: second.admin.workspaceId })
+        .post('/api/v1/auth/switch-clinic')
+        .send({ clinic_id: second.id })
         .expect(403);
       const member = await addMember(app, clinic.id);
-      const spare = await addWorkspace(app, clinic.id, member.membershipId);
+      const spare = member.workspaceId!;
       await prisma.workspace.update({
         where: { id: spare },
         data: { is_active: false },
       });
       await member.api
-        .post('/api/v1/auth/switch-workspace')
-        .send({ workspace_id: spare })
+        .post('/api/v1/auth/switch-clinic')
+        .send({ clinic_id: clinic.id })
         .expect(403);
     });
 

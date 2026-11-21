@@ -14,7 +14,8 @@ import type {
 } from '../../../common/auth/auth-request.js';
 import {
   appointmentScopeWhere,
-  canBookFor,
+  clientScopeWhere,
+  allowsDoctor,
 } from '../../../common/auth/access-scope.js';
 import { P } from '../../../common/auth/permission-catalog.js';
 import { forbidden } from '../../../common/auth/permission.guard.js';
@@ -102,7 +103,7 @@ export class AppointmentsService {
     workspace: WorkspaceContext,
     dto: CreateAppointmentDto,
   ) {
-    await this.assertClient(member.clinic_id, dto.client_id);
+    await this.assertClient(workspace, dto.client_id);
     const service = await this.bookableService(
       member.clinic_id,
       dto.service_id,
@@ -126,7 +127,10 @@ export class AppointmentsService {
         service_id: service.id,
         doctor_membership_id: dto.doctor_membership_id,
         created_by_membership_id: member.id,
-        created_by_workspace_id: workspace.id,
+        created_by_workspace_id:
+          workspace.assignments?.find(
+            (a) => a.doctor_membership_id === dto.doctor_membership_id,
+          )?.id ?? workspace.id,
         start_time: start,
         duration_minutes: duration,
         description: dto.description ?? null,
@@ -148,7 +152,7 @@ export class AppointmentsService {
       );
     }
     if (dto.client_id && dto.client_id !== current.client_id) {
-      await this.assertClient(member.clinic_id, dto.client_id);
+      await this.assertClient(workspace, dto.client_id);
     }
     if (dto.service_id && dto.service_id !== current.service_id) {
       await this.bookableService(member.clinic_id, dto.service_id);
@@ -200,7 +204,7 @@ export class AppointmentsService {
     if (!needed)
       throw fieldError('status', 'Use the cancel endpoint to cancel');
     if (!permissions.has(needed)) throw forbidden(needed);
-    return this.setStatus(member, workspace, id, status);
+    return this.setStatus(member, { ...workspace, action: needed }, id, status);
   }
 
   async cancel(
@@ -323,9 +327,15 @@ export class AppointmentsService {
     }));
   }
 
-  private async assertClient(clinicId: string, clientId: string) {
+  private async assertClient(workspace: WorkspaceContext, clientId: string) {
     const client = await this.prisma.client.findFirst({
-      where: { id: clientId, clinic_id: clinicId, deleted_at: null },
+      where: {
+        id: clientId,
+        ...(await clientScopeWhere(this.prisma, {
+          ...workspace,
+          action: 'client.view',
+        })),
+      },
       select: { id: true },
     });
     if (!client)
@@ -357,7 +367,7 @@ export class AppointmentsService {
         'doctor_membership_id is not an active doctor of this clinic',
       );
     }
-    if (!canBookFor(workspace, doctorId)) {
+    if (!allowsDoctor(workspace, doctorId)) {
       throw new ForbiddenException({
         message: 'This workspace can only book for its own doctor',
         details: { reason: 'doctor_not_allowed' },

@@ -33,7 +33,7 @@ import {
   ChangePasswordDto,
   LoginDto,
   RefreshDto,
-  SwitchWorkspaceDto,
+  SwitchClinicDto,
 } from './dto/auth.dto.js';
 
 @ApiTags('auth')
@@ -61,20 +61,14 @@ export class AuthController {
     return this.auth.refresh(dto.refresh_token);
   }
 
-  /**
-   * Chooses the workspace (and so the clinic) to work in; returns a new
-   * access token. 403 if the workspace isn't the user's or isn't active.
-   */
-  @Post('switch-workspace')
+  /** Selects an eligible clinic and returns an access token for the new context. */
+  @ApiForbiddenResponse({ type: ErrorResponseDto })
+  @Post('switch-clinic')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOkResponse({ type: WorkspaceSwitchDto })
-  @ApiForbiddenResponse({ type: ErrorResponseDto })
-  switchWorkspace(
-    @CurrentAuth() auth: AuthContext,
-    @Body() dto: SwitchWorkspaceDto,
-  ) {
-    return this.auth.switchWorkspace(auth, dto.workspace_id);
+  switchClinic(@CurrentAuth() auth: AuthContext, @Body() dto: SwitchClinicDto) {
+    return this.auth.switchClinic(auth, dto.clinic_id);
   }
 
   /** The signed-in user, their clinics and workspaces, and the active workspace's permissions. */

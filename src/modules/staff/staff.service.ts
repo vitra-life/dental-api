@@ -1,3 +1,5 @@
+import { DOCTOR_PICKER_ACTIONS } from '../../common/auth/permission-catalog.js';
+import { allowsDoctor } from '../../common/auth/access-scope.js';
 import {
   BadRequestException,
   ConflictException,
@@ -304,9 +306,11 @@ export class StaffService {
    */
   async doctors(workspace: WorkspaceContext): Promise<DoctorDto[]> {
     const all = await doctorMembershipIds(this.prisma, workspace.clinic_id);
-    const ids = workspace.doctor_membership_id
-      ? all.filter((id) => id === workspace.doctor_membership_id)
-      : all;
+    const ids = all.filter((id) =>
+      DOCTOR_PICKER_ACTIONS.some((action) =>
+        allowsDoctor({ ...workspace, action }, id),
+      ),
+    );
     const members = await this.describe(
       workspace.clinic_id,
       await this.prisma.clinicMembership.findMany({

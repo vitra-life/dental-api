@@ -44,6 +44,15 @@ export class MeDto {
   active_clinic_id: string | null;
   /** The active workspace's permission codes, e.g. `appointment.create`; empty without one. */
   permissions: string[];
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: {
+      type: 'array',
+      nullable: true,
+      items: { type: 'string' },
+    },
+  })
+  permission_scopes: Record<string, string[] | null>;
 }
 
 export class AccessTokenDto {

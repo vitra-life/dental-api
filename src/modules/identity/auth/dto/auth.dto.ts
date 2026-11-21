@@ -21,9 +21,9 @@ export class RefreshDto {
   refresh_token: string;
 }
 
-export class SwitchWorkspaceDto {
+export class SwitchClinicDto {
   @IsUuid()
-  workspace_id: string;
+  clinic_id: string;
 }
 
 export class ChangePasswordDto {

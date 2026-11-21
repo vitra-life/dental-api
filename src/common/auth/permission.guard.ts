@@ -5,10 +5,8 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { AuthRequest } from './auth-request.js';
 import { REQUIRED_PERMISSION } from './decorators.js';
-import { workspacePermissions } from './workspace-permissions.js';
 
 /**
  * Checks `@RequirePermission(...)` against the active workspace's grants and
@@ -17,12 +15,9 @@ import { workspacePermissions } from './workspace-permissions.js';
  */
 @Injectable()
 export class PermissionGuard implements CanActivate {
-  constructor(
-    private readonly reflector: Reflector,
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly reflector: Reflector) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): boolean {
     const codes = this.reflector.getAllAndOverride<string[] | undefined>(
       REQUIRED_PERMISSION,
       [context.getHandler(), context.getClass()],
@@ -30,10 +25,10 @@ export class PermissionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthRequest>();
     if (!request.workspace)
       throw new Error('PermissionGuard needs WorkspaceGuard to run first');
-    request.permissions ??= await workspacePermissions(
-      this.prisma,
-      request.workspace,
+    request.workspace.action = codes?.find(
+      (code) => request.workspace?.scopes?.[code] !== undefined,
     );
+    request.permissions = new Set(Object.keys(request.workspace.scopes));
     if (!codes?.length) return true;
 
     if (!codes.some((code) => request.permissions!.has(code))) {

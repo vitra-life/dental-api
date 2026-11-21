@@ -28,6 +28,7 @@ model Client {
   /// The membership that registered the client.
   created_by_membership_id String?   @db.Char(36)
   /// The workspace it was registered in; a doctor's workspaces see it.
+  registration_doctor_id String? @db.Char(36)
   created_by_workspace_id  String?   @db.Char(36)
   /// Set when deleted; deleted clients are hidden everywhere.
   deleted_at               DateTime?

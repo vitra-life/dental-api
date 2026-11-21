@@ -1,10 +1,10 @@
 import type { Request } from 'express';
-import type { WorkspaceKind } from '../../generated/prisma/enums.js';
 
 /** Who is calling: set by `AuthGuard` from the access token and its session. */
 export interface AuthContext {
   user_id: string;
   session_id: string;
+  membership_id: string | null;
   /** The workspace the session works in; null until the user chooses one. */
   workspace_id: string | null;
 }
@@ -16,17 +16,14 @@ export interface MembershipContext {
   user_id: string;
 }
 
-/**
- * The position the caller works in: set by `WorkspaceGuard`. It decides
- * whose data they see (`doctor_membership_id`, or the whole clinic when null)
- * and, through its grants, what they may do.
- */
+/** Live clinic membership and action-specific doctor scopes for this request. */
 export interface WorkspaceContext {
   id: string;
   clinic_id: string;
   membership_id: string;
-  kind: WorkspaceKind;
-  doctor_membership_id: string | null;
+  scopes: Record<string, string[] | null>;
+  action?: string;
+  assignments: { id: string; doctor_membership_id: string | null }[];
   is_admin: boolean;
 }
 

@@ -7,15 +7,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { resolveScopes } from '../auth/workspace-permissions.js';
 import type { AuthRequest } from '../auth/auth-request.js';
 
-/**
- * A request acts in the session's active workspace (chosen at login or with
- * `POST /auth/switch-workspace`), and so in that workspace's clinic. On every
- * request the workspace, the membership and the clinic must still be active
- * and the workspace must still be the caller's, so removing a position takes
- * effect at once.
- */
+/** Revalidate the selected membership and resolve the grants of its active assignments. */
 @Injectable()
 export class WorkspaceGuard implements CanActivate {
   constructor(private readonly prisma: PrismaService) {}
@@ -24,31 +19,32 @@ export class WorkspaceGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<AuthRequest>();
     const auth = request.auth;
     if (!auth) throw new UnauthorizedException('Sign in first');
-    if (!auth.workspace_id) {
+    if (!auth.membership_id) {
       throw new ConflictException({
         message: 'Choose a workspace first',
         details: { reason: 'workspace_required' },
       });
     }
 
-    const workspace = await this.prisma.workspace.findUnique({
-      where: { id: auth.workspace_id },
+    const membership = await this.prisma.clinicMembership.findUnique({
+      where: { id: auth.membership_id },
     });
-    const membership = workspace
-      ? await this.prisma.clinicMembership.findUnique({
-          where: { id: workspace.membership_id },
-        })
-      : null;
-    if (
-      !workspace?.is_active ||
-      !membership?.is_active ||
-      membership.user_id !== auth.user_id
-    ) {
+    if (!membership?.is_active || membership.user_id !== auth.user_id)
+      throw new ForbiddenException('Membership inactive');
+    const assignments = await this.prisma.workspace.findMany({
+      where: {
+        membership_id: membership.id,
+        clinic_id: membership.clinic_id,
+        is_active: true,
+      },
+      orderBy: [{ is_admin: 'desc' }, { created_at: 'asc' }],
+    });
+    const workspace = assignments[0];
+    if (!workspace)
       throw new ForbiddenException({
-        message: 'This workspace is no longer yours',
+        message: 'No active assignments',
         details: { reason: 'workspace_inactive' },
       });
-    }
     const clinic = await this.prisma.clinic.findUnique({
       where: { id: workspace.clinic_id },
       select: { is_active: true },
@@ -66,8 +62,8 @@ export class WorkspaceGuard implements CanActivate {
       id: workspace.id,
       clinic_id: workspace.clinic_id,
       membership_id: workspace.membership_id,
-      kind: workspace.kind,
-      doctor_membership_id: workspace.doctor_membership_id,
+      assignments,
+      scopes: await resolveScopes(this.prisma, assignments),
       is_admin: workspace.is_admin,
     };
     return true;
