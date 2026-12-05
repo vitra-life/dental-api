@@ -30,6 +30,30 @@ The server listens on `PORT` (default 3000):
 
 The app refuses to start if an environment variable is missing or malformed (`src/config/env.ts`) or if the database cannot be reached.
 
+## Deploy to a server
+
+GitHub Actions builds on pushes to `main` and on manual runs from `main`. It publishes the image to `ghcr.io/vitra-life/dental-api` and deploys that digest over SSH. The server checks `/health` and restores the previous container if the new one fails to start or become healthy. The single-container switch briefly interrupts traffic.
+
+### One-time setup
+
+1. Use a Linux server with Docker, Bash and `flock`, and an SSH account that can run Docker. Under that account, create the Docker network with `docker network create dental`. Use a MySQL address reachable from the network. For MySQL running in Docker on the same host, attach it to `dental` and use its container name in `DATABASE_URL`.
+2. Create `~/.config/dental-api/api.env` owned by the SSH account with mode `0600`. Use Docker env-file syntax, with one unquoted `KEY=value` entry per line. Set `DATABASE_URL`, `JWT_SECRET` (at least 32 characters), and `CORS_ORIGINS` (the frontend origin). The deployment sets `NODE_ENV=production` and `PORT=3000`.
+3. If the GHCR package is private, log in to `ghcr.io` as the SSH account using a classic GitHub personal access token with `read:packages` and access to the package. Run `docker login ghcr.io -u YOUR_GITHUB_USERNAME` and enter the token at the password prompt.
+4. In GitHub Actions settings, set repository variables `DEPLOY_HOST` and `DEPLOY_USER`. The runner defaults to x64. Set `DEPLOY_PORT` if SSH uses a port other than `22`, and set `DEPLOY_RUNNER=ubuntu-24.04-arm` for an ARM64 server. Add `DEPLOY_SSH_KEY` as a secret using a passphrase-free key whose public key is authorized on the server. Add `DEPLOY_KNOWN_HOSTS` with the verified SSH host-key entry for that address and port.
+5. Point the server's HTTPS reverse proxy to `http://127.0.0.1:3000`. To check the service from the server, run `curl -fsS http://127.0.0.1:3000/health`.
+
+### Manual migrations
+
+Before the first deployment, and before deploying a release that requires a schema change, run the migrations from a checkout of that release on the server. Use a database account with permission to apply the migrations.
+
+```bash
+docker build --target maintenance -t dental-api-maintenance .
+docker run --rm --network dental --env-file "$HOME/.config/dental-api/api.env" \
+  dental-api-maintenance npm run db:deploy
+```
+
+Use a separate env file in the migration command if you have a separate database account for schema changes. To initialize reference data or apply catalogue updates, run `npm run db:seed` in the maintenance image with the production env file. The GitHub Actions workflow and API startup leave these database operations manual.
+
 ## Commands
 
 ```bash
@@ -45,7 +69,7 @@ npm run test:e2e      # end-to-end tests (test/*.e2e-spec.ts), needs MySQL runni
 npm run db:up         # start MySQL
 npm run db:down       # stop it (data is kept in a Docker volume)
 npm run db:migrate    # create and apply a migration after editing prisma/schema/
-npm run db:deploy     # apply existing migrations (CI, production)
+npm run db:deploy     # manually apply existing migrations
 npm run db:generate   # regenerate the Prisma client
 npm run db:seed       # sync reference data (safe in production); outside production also the dev clinic
 npm run clinic:create # a clinic (or select an existing one) and its first admin

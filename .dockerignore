@@ -1,0 +1,9 @@
+.env*
+**/.env*
+.git
+node_modules
+dist
+coverage
+src/generated/prisma
+**/*.tsbuildinfo
+**/.DS_Store
