@@ -34,7 +34,7 @@ RUN npm prune --omit=dev
 FROM base AS runtime
 
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=80
 
 COPY --from=build --chown=node:node /app/package.json ./
 COPY --from=production-deps --chown=node:node /app/node_modules ./node_modules
