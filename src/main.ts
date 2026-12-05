@@ -32,6 +32,13 @@ async function bootstrap() {
   if (config.get('SWAGGER_ENABLED', { infer: true })) setupSwagger(app);
   app.enableShutdownHooks();
 
+  app.enableCors({
+    origin: ['https://app.vitralife.ir'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
+  });
+
   const port = config.get('PORT', { infer: true });
   await app.listen(port);
   logger.log(`Listening on port ${port}`, 'Bootstrap');
