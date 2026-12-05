@@ -1,14 +1,8 @@
 
 # Stage 1: Base
-FROM node:24-bookworm-slim AS base
+FROM node:24-bookworm AS base
 
 WORKDIR /app
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        ca-certificates \
-        openssl \
-    && rm -rf /var/lib/apt/lists/*
 
 # Stage 2: Build
 FROM base AS build
@@ -20,7 +14,6 @@ COPY nest-cli.json prisma7.config.ts tsconfig.json tsconfig.build.json ./
 COPY prisma/ ./prisma/
 COPY src/ ./src/
 
-RUN npx prisma generate
 RUN npm run build
 
 # Stage 3: Maintenance
