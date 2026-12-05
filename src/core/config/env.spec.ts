@@ -7,7 +7,7 @@ describe('validateEnv', () => {
   it('fills defaults when only the required values are set', () => {
     expect(validateEnv({ DATABASE_URL, JWT_SECRET })).toEqual({
       NODE_ENV: 'development',
-      PORT: 80,
+      PORT: 3000,
       LOG_LEVEL: 'info',
       CORS_ORIGINS: [],
       SWAGGER_ENABLED: false,

@@ -34,7 +34,7 @@ RUN npm prune --omit=dev
 FROM base AS runtime
 
 ENV NODE_ENV=production
-ENV PORT=80
+ENV PORT=3000
 
 COPY --from=build --chown=node:node /app/package.json ./
 COPY --from=production-deps --chown=node:node /app/node_modules ./node_modules
@@ -42,9 +42,9 @@ COPY --from=build --chown=node:node /app/dist ./dist
 
 USER node
 
-EXPOSE 80
+EXPOSE 3000
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 80) + '/health', { signal: AbortSignal.timeout(4000) }).then(res => process.exit(res.ok ? 0 : 1), () => process.exit(1))"]
+    CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health', { signal: AbortSignal.timeout(4000) }).then(res => process.exit(res.ok ? 0 : 1), () => process.exit(1))"]
 
 CMD ["node", "dist/main.js"]
