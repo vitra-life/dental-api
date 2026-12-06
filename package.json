@@ -9,6 +9,7 @@
   "scripts": {
     "prebuild": "prisma generate",
     "build": "nest build",
+    "build:clinic": "tsc --project tsconfig.cli.json",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",

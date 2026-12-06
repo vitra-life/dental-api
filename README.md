@@ -54,6 +54,8 @@ docker run --rm --network dental --env-file "$HOME/.config/dental-api/api.env" \
 
 Use a separate env file in the migration command if you have a separate database account for schema changes. To initialize reference data or apply catalogue updates, run `npm run db:seed` in the maintenance image with the production env file. The GitHub Actions workflow and API startup leave these database operations manual.
 
+After applying migrations, run `npm run clinic:create` from the running API container's terminal to set up a clinic and its first admin.
+
 ## Commands
 
 ```bash

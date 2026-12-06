@@ -10,16 +10,15 @@ FROM base AS build
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY nest-cli.json prisma7.config.ts tsconfig.json tsconfig.build.json ./
+COPY nest-cli.json prisma7.config.ts tsconfig.json tsconfig.build.json tsconfig.cli.json ./
 COPY prisma/ ./prisma/
+COPY scripts/ ./scripts/
 COPY src/ ./src/
 
-RUN npm run build
+RUN npm run build && npm run build:clinic
 
 # Stage 3: Maintenance
 FROM build AS maintenance
-
-COPY scripts/ ./scripts/
 
 ENV NODE_ENV=production
 
@@ -40,6 +39,8 @@ COPY --from=build --chown=node:node /app/package.json ./
 COPY --from=production-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node scripts/ ./scripts/
+
+RUN npm pkg set 'scripts.clinic:create=node dist/cli/scripts/clinic-create.js'
 
 USER node
 
